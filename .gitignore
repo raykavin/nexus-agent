@@ -1,0 +1,93 @@
+# Go Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.coverprofile
+*.pprof
+__debug_bin*
+
+# Build Output
+bin/
+dist/
+build/
+out/
+
+# Go Workspace
+go.work
+go.work.sum
+
+# Dependencies
+vendor/
+
+# Environment Variables
+.env
+.env.*
+!.env.example
+
+# Configuration Files
+*.yml
+*.yaml
+*.toml
+*.ini
+*.xlsx
+*.json
+
+# Ignore example configurations
+!*.example.*
+!*.example
+!examples/
+!examples/**
+!examples/**/*.json
+
+# Logs
+*.log
+logs/
+
+# Temporary Files
+*.tmp
+*.temp
+tmp/
+temp/
+
+# Profiling & Debug
+cpu.prof
+mem.prof
+*.trace
+
+# Docker
+.docker/
+docker-data/
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.code-workspace
+*.swp
+*.swo
+*~
+
+# OS Generated Files
+.DS_Store
+.DS_Store?
+Thumbs.db
+desktop.ini
+
+# Logs & temp
+*.log
+*.tmp
+*.txt
+tmp/
+temp/
+mocks/
+
+# Debug
+*.pprof
+
+# Others
+# pkg/gomcp
+# pkg/gorag
+__pycache__
