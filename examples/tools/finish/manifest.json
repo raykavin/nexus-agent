@@ -1,0 +1,30 @@
+{
+  "name": "finish",
+  "description": "Encerra o atendimento da Pizzaria Bella Napoli quando o pedido está confirmado e pago, ou quando o cliente não precisa de mais nada.",
+  "runtime": "python",
+  "entrypoint": "main.py",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "reason": {
+        "type": "string",
+        "description": "Motivo do encerramento",
+        "enum": ["order_confirmed", "no_order", "outside_hours", "client_request", "other"]
+      },
+      "order_id": {
+        "type": "string",
+        "description": "Número do pedido registrado, se houver"
+      },
+      "message": {
+        "type": "string",
+        "description": "Última mensagem a ser exibida ao cliente antes de encerrar"
+      },
+      "customer_name": {
+        "type": "string",
+        "description": "Nome do cliente para personalizar o encerramento"
+      }
+    },
+    "required": ["reason", "message"],
+    "additionalProperties": false
+  }
+}

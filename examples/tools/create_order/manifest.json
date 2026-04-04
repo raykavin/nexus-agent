@@ -1,0 +1,95 @@
+{
+  "name": "create_order",
+  "description": "Registra um novo pedido na Pizzaria Bella Napoli após a confirmação do cliente.",
+  "runtime": "python",
+  "entrypoint": "main.py",
+  "timeout": "15s",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "customer_name": {
+        "type": "string",
+        "description": "Nome do cliente"
+      },
+      "customer_phone": {
+        "type": "string",
+        "description": "Telefone ou WhatsApp do cliente (somente números)"
+      },
+      "order_type": {
+        "type": "string",
+        "description": "Tipo do pedido: entrega ou retirada",
+        "enum": ["delivery", "pickup"]
+      },
+      "delivery_address": {
+        "type": "string",
+        "description": "Endereço completo de entrega. Obrigatório quando order_type for 'delivery'."
+      },
+      "items": {
+        "type": "array",
+        "description": "Lista de itens do pedido",
+        "items": {
+          "type": "object",
+          "properties": {
+            "flavor": {
+              "type": "string",
+              "description": "Nome do sabor da pizza ou item do cardápio"
+            },
+            "size": {
+              "type": "string",
+              "description": "Tamanho da pizza",
+              "enum": ["media", "grande"]
+            },
+            "crust": {
+              "type": "string",
+              "description": "Tipo de borda recheada. Use 'none' para sem borda.",
+              "enum": ["none", "catupiry", "cheddar", "chocolate"]
+            },
+            "half_half": {
+              "type": "string",
+              "description": "Segundo sabor quando o cliente escolher metade e metade. Opcional."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Quantidade do item",
+              "minimum": 1
+            },
+            "unit_price": {
+              "type": "number",
+              "description": "Preço unitário do item (sem borda)"
+            },
+            "notes": {
+              "type": "string",
+              "description": "Observações específicas para o item (sem cebola, bem passado, etc.)"
+            }
+          },
+          "required": ["flavor", "quantity", "unit_price"],
+          "additionalProperties": false
+        },
+        "minItems": 1
+      },
+      "payment_method": {
+        "type": "string",
+        "description": "Forma de pagamento escolhida pelo cliente",
+        "enum": ["pix", "credit_card", "debit_card", "cash"]
+      },
+      "change_for": {
+        "type": "number",
+        "description": "Valor para troco quando pagamento for em dinheiro. Opcional."
+      },
+      "promotion_applied": {
+        "type": "string",
+        "description": "Código ou nome da promoção aplicada, se houver. Opcional."
+      },
+      "delivery_fee": {
+        "type": "number",
+        "description": "Taxa de entrega em reais. Zero para retirada."
+      },
+      "total": {
+        "type": "number",
+        "description": "Valor total do pedido incluindo taxa de entrega"
+      }
+    },
+    "required": ["customer_name", "customer_phone", "order_type", "items", "payment_method", "delivery_fee", "total"],
+    "additionalProperties": false
+  }
+}

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "kb_pizzaria_cardapio",
+    "category": "cardapio_e_precos",
+    "files_path": "./kb_pizzaria/01_cardapio.md",
+    "role": "user"
+  },
+  {
+    "id": "kb_pizzaria_fluxo_pedido",
+    "category": "fluxo_atendimento",
+    "files_path": "./kb_pizzaria/02_fluxo_pedido.md",
+    "role": "system"
+  },
+  {
+    "id": "kb_pizzaria_pagamentos",
+    "category": "pagamentos",
+    "files_path": "./kb_pizzaria/03_pagamentos.md",
+    "role": "user"
+  },
+  {
+    "id": "kb_pizzaria_informacoes",
+    "category": "informacoes_fixas",
+    "files_path": "./kb_pizzaria/04_informacoes_fixas.md",
+    "role": "user"
+  },
+  {
+    "id": "kb_pizzaria_promocoes",
+    "category": "promocoes",
+    "files_path": "./kb_pizzaria/05_promocoes.md",
+    "role": "user"
+  }
+]
