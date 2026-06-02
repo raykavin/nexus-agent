@@ -1,13 +1,15 @@
-# AttenviaConnect
+# Nexus Agent
 
 Backend de agente LLM multi-provider para atendimento digital. Roteia requisições entre OpenAI, OpenRouter e Ollama; executa toolpacks Python; recupera contexto de uma base de conhecimento vetorial (RAG); transmite respostas via SSE; e expõe o conjunto completo de ferramentas por um servidor MCP opcional.
 
 ## Sumário
 
+- [Screenshots](#screenshots)
 - [Funcionalidades](#funcionalidades)
 - [Arquitetura](#arquitetura)
 - [Pré-requisitos](#pré-requisitos)
 - [Início Rápido](#início-rápido)
+- [Makefile](#makefile)
 - [Stack de Desenvolvimento](#stack-de-desenvolvimento)
 - [Referência de Configuração](#referência-de-configuração)
 - [Base de Conhecimento e RAG](#base-de-conhecimento-e-rag)
@@ -15,10 +17,26 @@ Backend de agente LLM multi-provider para atendimento digital. Roteia requisiç�
 - [API HTTP](#api-http)
 - [Integração MCP](#integração-mcp)
 - [Observabilidade](#observabilidade)
-- [Personas e Ativos do Repositório](#personas-e-ativos-do-repositório)
+- [Exemplos Incluídos](#exemplos-incluídos)
 - [Testes](#testes)
 - [Solução de Problemas](#solução-de-problemas)
 - [Segurança](#segurança)
+
+---
+
+## Screenshots
+
+### Agente em ação: Telegram (exemplo pizzaria)
+
+| Saudação e cardápio | Confirmação e pedido |
+|---|---|
+| ![Agente listando cardápio no Telegram](images/agent_1.png) | ![Agente confirmando pedido no Telegram](images/agent_2.png) |
+
+### Dashboards Grafana: Observabilidade
+
+| Visão geral HTTP e Providers LLM | Ferramentas, RAG e Recursos |
+|---|---|
+| ![Dashboard Grafana HTTP e Providers](images/grafana_1.png) | ![Dashboard Grafana Tools e RAG](images/grafana_2.png) |
 
 ---
 
@@ -26,7 +44,7 @@ Backend de agente LLM multi-provider para atendimento digital. Roteia requisiç�
 
 | Categoria | Detalhe |
 |---|---|
-| Roteamento multi-provider | OpenAI, OpenRouter, Ollama: Lista de prioridade, fixação de sessão, balanceamento de carga |
+| Roteamento multi-provider | OpenAI, OpenRouter, Ollama: lista de prioridade, fixação de sessão, balanceamento de carga |
 | Despacho por capacidade | Cada provider declara `text`, `image`, `audio`, `embedder`; requisições são roteadas para um provider capaz |
 | Loop de tool-calling | Loop iterativo do agente com limite configurável de iterações; suporta function-calling nativo e fallback JSON |
 | Toolpacks Python | Ferramentas de negócio definidas como `manifest.json + main.py`; carregadas no startup, sem recompilação Go |
@@ -42,22 +60,30 @@ Backend de agente LLM multi-provider para atendimento digital. Roteia requisiç�
 | Deduplicação singleflight | Requisições concorrentes idênticas (mesma sessão + mesmo input) compartilham uma única chamada de inferência |
 | OpenTelemetry | Traces (OTLP/gRPC), métricas Prometheus, logs estruturados |
 | Entrada multimodal | Anexos de texto, imagem, áudio e documento (PDF) |
+| CORS e rate limiting | Middleware CORS configurável; rate limiter por IP com token-bucket |
+| Watch de configuração | Flag `--watch-config` recarrega o arquivo de configuração sem reiniciar o processo |
 
 ---
 
 ## Arquitetura
 
 ```
-cmd/agent/
-  main.go                   Bootstrap: config, telemetria, RAG, tools, HTTP, MCP
+cmd/api/
+  main.go                   Bootstrap: config, logger, telemetria, HTTP, MCP, graceful shutdown
+  agent.go                  Registro de adapters LLM e construção do Agent
+  http.go                   Router Gin; middlewares (CORS, rate limit, request-ID, logging)
+  mcp.go                    Inicialização do servidor MCP com auth Bearer opcional
+  rag.go                    Inicialização do RAG engine (Qdrant + embedder)
+  ratelimit.go              Rate limiter por IP (token-bucket)
+  telemetry.go              Inicialização do OpenTelemetry (traces + métricas)
 
 internal/
   agent/
     agent.go                Struct Agent; singleflight; saúde do provider; cache de capacidades
     run.go                  Loop de provider; retry com backoff exponencial; inferência
     routing.go              Seleção de provider; filtro de capacidade (cacheado); balanceamento
-    context_manager.go      Compressão de histórico; cache de template (chave SHA-1); orçamento de tokens
-    message_builder.go      Montagem de mensagens; RAG com score de relevância; compressão cacheada por sessão
+    context_manager.go      Compressão de histórico; cache de template (SHA-1); orçamento de tokens
+    message_builder.go      Montagem de mensagens; RAG com score; compressão cacheada por sessão
     knowledge_ingestor.go   Ingestão dinâmica de texto no Qdrant; validação de dimensão de embedding
     tool_caller.go          Struct ToolCaller; loop Execute; métodos de configuração
     tool_caller_native.go   Passo de function-call nativo
@@ -68,27 +94,35 @@ internal/
     document_identifier.go  Classificação de tipo de documento via LLM
     media.go / audio.go     Processamento de anexos multimodais
 
-  config/              Leitura e normalização da configuração (TOML)
+  config/              Leitura e normalização da configuração (YAML, TOML, JSON)
   handlers/            Handlers HTTP; payload de saúde; ingestão de conhecimento
   streaming/           Streamer SSE; eventos tool_start/tool_end durante execução
   tools/               Descoberta de toolpacks, validação de manifestos, runtime Python
     pool.go            Pool persistente de workers Python (ProcessPool)
     runtime_python.go  Execução pool-first com fallback para subprocesso legado
   knowledge/           Carregamento da base de conhecimento, chunking, indexação RAG
-  openai/              Adapter do provider OpenAI
+  openai/              Adapter do provider OpenAI (compatível com API OpenAI)
   openrouter/          Adapter do provider OpenRouter
   ollama/              Adapter do provider Ollama
   port/                Contratos de interface (ConfigProvider, LLMProviderConfig, …)
   shared/              Helpers compartilhados entre providers
 
-toolpacks/
-  _pool_worker.py      Processo worker persistente (protocolo JSON-Lines)
-  <tool>/
-    manifest.json
-    main.py
+pkg/
+  telemetry/           Inicialização OpenTelemetry e métricas HTTP
+  oauth2tkm/           Gerenciador de token OAuth2
+  viper/               Wrapper Viper para leitura de configuração
 
-resources/             Prompts e bases de conhecimento de referência versionados
-data/                  Dados de runtime: exemplos, conhecimento, prompts
+examples/
+  tools/               Toolpacks de exemplo: caso de uso pizzaria
+    create_order/        manifest.json + main.py
+    finish/
+    get_menu/
+    get_order_status/
+    runtime.py           Helpers de runtime compartilhados
+    _pool_worker.py      Worker persistente (protocolo JSON-Lines)
+  knowledge/           Base de conhecimento de exemplo: pizzaria
+    kb_pizzaria/         Arquivos Markdown com cardápio, fluxo, pagamentos, etc.
+    knowledge.json       Índice de chunks para o RAG
 ```
 
 ### Ciclo de Vida de uma Requisição
@@ -97,7 +131,7 @@ data/                  Dados de runtime: exemplos, conhecimento, prompts
 Cliente
   │  POST /chat ou /chat/stream
   ▼
-Handler HTTP
+Handler HTTP (rate limit → CORS → request-ID → logging)
   │  valida → constrói agent.Request
   ▼
 Agent.Run (singleflight na chave sessão+input)
@@ -126,7 +160,7 @@ Cliente
 - **Python** `3.x` disponível como `python3` (ou defina `TOOLPACKS_PYTHON_BIN`)
 - **Qdrant** acessível se `rag.enabled = true`
 - **Ollama** em execução se usado como provider ou embedder
-- Um arquivo de configuração válido em `configs/` (suporta YAML, TOML ou JSON , o formato é detectado automaticamente pela extensão do arquivo)
+- Um arquivo de configuração válido em `configs/` (suporta YAML, TOML ou JSON; o formato é detectado automaticamente pela extensão do arquivo)
 
 ---
 
@@ -136,18 +170,47 @@ Cliente
 # 1. Copie o config de exemplo e preencha suas chaves / caminhos
 cp configs/config.example.yml configs/config.yml
 
-# 2. (opcional) suba a stack de desenvolvimento: Qdrant, Jaeger, Prometheus, Grafana
-docker compose -f docker-compose.dev.yml up -d
+# 2. (Opcional) Suba a stack de desenvolvimento: Qdrant, Jaeger, Prometheus, Grafana
+docker compose -f .devcontainer/docker-compose.dev.yml up -d
 
 # 3. Execute o agente
-go run ./cmd/agent -config ./configs/config.yml
+go run ./cmd/api -config ./configs/config.yml
+
+# 4. (Opcional) Habilite o watch automático do arquivo de configuração
+go run ./cmd/api -config ./configs/config.yml --watch-config
 ```
 
-Variáveis de ambiente:
+**Flags disponíveis:**
+
+| Flag | Padrão | Descrição |
+|---|---|---|
+| `-config` | `config.yaml` | Caminho para o arquivo de configuração (YAML, TOML ou JSON) |
+| `--watch-config` | `false` | Recarrega o config automaticamente ao detectar alterações no arquivo |
+
+**Variáveis de ambiente:**
 
 | Variável | Finalidade |
 |---|---|
 | `TOOLPACKS_PYTHON_BIN` | Sobrescreve o caminho do binário Python (padrão: `python3`) |
+
+---
+
+## Makefile
+
+```bash
+make build     # Constrói a imagem Docker (usa IMAGE_NAME e VERSION)
+make deploy    # Publica e executa via scripts/sh/deploy.sh
+make test      # Executa a suíte de testes com detector de corrida
+make swagger   # Gera documentação Swagger
+make profiler  # Inicia o profiler de CPU/memória
+```
+
+Variáveis Makefile:
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `IMAGE_NAME` | `nexus_agent` | Nome da imagem Docker |
+| `VERSION` | `1.0.0` | Tag de versão da imagem |
 
 ---
 
@@ -168,7 +231,7 @@ O `docker-compose.dev.yml` sobe:
 
 ## Referência de Configuração
 
-O arquivo de configuração único fica em `configs/` e é passado via flag `-config`. A aplicação suporta os formatos **YAML** (`.yml`/`.yaml`), **TOML** (`.toml`) e **JSON** (`.json`) , o formato é detectado automaticamente pela extensão do arquivo. O padrão incluso é `configs/config.yml`. Todos os caminhos relativos dentro do arquivo são resolvidos a partir do diretório de trabalho no startup.
+O arquivo de configuração único fica em `configs/` e é passado via flag `-config`. A aplicação suporta os formatos **YAML** (`.yml`/`.yaml`), **TOML** (`.toml`) e **JSON** (`.json`) o formato é detectado automaticamente pela extensão do arquivo. Todos os caminhos relativos dentro do arquivo são resolvidos a partir do diretório de trabalho no startup.
 
 ### Nível raiz
 
@@ -182,7 +245,7 @@ log_level: "debug"  # debug | info | warn | error
 ```toml
 [telemetry]
 enabled          = true
-service_name     = "attenvia-connect"
+service_name     = "nexus-agent"
 service_version  = "1.0.0"
 environment      = "dev"
 otlp_endpoint    = "localhost:4317"   # endpoint OTLP/gRPC
@@ -242,7 +305,7 @@ capabilities         = ["text", "audio", "image"]
 api_key              = "<OPENROUTER_API_KEY>"
 base_url             = "https://openrouter.ai/api/v1"
 site_url             = "https://seu-site.exemplo"
-app_name             = "attenvia-connect"
+app_name             = "nexus-agent"
 model                = "openai/gpt-4o-mini"
 temperature          = 0.6
 max_tokens           = 1024
@@ -271,12 +334,12 @@ pinning_session   = true       # fixa cada sessão no primeiro provider que resp
 [llm_routing.load_balancing]
 enabled  = false
 mode     = "both"     # request | session | both
-timeout  = "10s "     # troca de provider após este tempo sem resposta
+timeout  = "10s"      # troca de provider após este tempo sem resposta
 sessions = 1000       # máximo de sessões por provider
 ```
 
 **Regras:**
-- `pinning_session = true` - uma vez que uma sessão escolhe um provider, ela permanece nele.
+- `pinning_session = true`: uma vez que uma sessão escolhe um provider, ela permanece nele.
 - `load_balancing.timeout` deve ser menor que `server.request_timeout` quando o balanceamento está ativo.
 
 ### `[cache]`
@@ -305,6 +368,7 @@ max_tool_iter      = 6      # máximo de iterações de tool-calling por requisi
 [mcp]
 addr            = ":8090"
 enabled         = false
+token           = ""        # se preenchido, habilita autenticação Bearer no servidor MCP
 request_timeout = "60s"
 ```
 
@@ -312,7 +376,7 @@ request_timeout = "60s"
 
 ```toml
 [tools]
-toolpacks_dir = "./toolpacks"
+toolpacks_dir = "./examples/tools"   # diretório raiz dos toolpacks Python
 ```
 
 ### `[rag]`
@@ -322,7 +386,7 @@ toolpacks_dir = "./toolpacks"
 enabled               = true
 top_k                 = 6
 min_score             = 0.35
-knowledge_path        = "./data/knowledge/knowledge.json"  # opcional: deixe vazio para iniciar sem conhecimento estático
+knowledge_path        = "./examples/knowledge/knowledge.json"  # opcional: deixe vazio para iniciar sem conhecimento estático
 retrieval_mode        = "hybrid"    # dense | sparse | hybrid
 force_always          = false       # sempre injeta contexto RAG independente do score de relevância
 embed_workers         = 4
@@ -384,8 +448,8 @@ A base de conhecimento é um arquivo JSON apontado por `rag.knowledge_path`. Cad
 
 **Comportamento do `role`:**
 
-- `system` - carregado uma vez no startup e anexado ao system prompt como contexto fixo.
-- `user` - fragmentado, embedado e indexado no Qdrant; recuperado dinamicamente por requisição com base em similaridade semântica.
+- `system`: carregado uma vez no startup e anexado ao system prompt como contexto fixo.
+- `user`: fragmentado, embedado e indexado no Qdrant; recuperado dinamicamente por requisição com base em similaridade semântica.
 
 **Extensões de arquivo aceitas para chunking:** `.md`, `.markdown`, `.txt`, `.csv`
 
@@ -410,8 +474,8 @@ Trechos com score abaixo de `rag.min_score` são descartados. Se nenhum trecho p
 
 O endpoint `POST /knowledge/ingest` indexa conteúdo diretamente no Qdrant em runtime, sem necessidade de reiniciar o agente. Aceita dois formatos:
 
-- **`application/json`** — campo `text` com o conteúdo em texto plano
-- **`multipart/form-data`** — campo `file` com upload de arquivo (`.md`, `.txt`, `.markdown`, `.csv`; limite 10 MB)
+- **`application/json`**: campo `text` com o conteúdo em texto plano
+- **`multipart/form-data`**: campo `file` com upload de arquivo (`.md`, `.txt`, `.markdown`, `.csv`; limite 10 MB)
 
 Em ambos os casos o conteúdo é fragmentado com a mesma lógica da carga estática (overlap de sentenças para texto, agrupamento de linhas para CSV). Antes da indexação, a dimensão do embedding é validada contra o tamanho esperado, evitando inconsistências na coleção Qdrant.
 
@@ -422,17 +486,13 @@ Em ambos os casos o conteúdo é fragmentado com a mesma lógica da carga estát
 ### Estrutura do Toolpack Python
 
 ```
-toolpacks/
+<toolpacks_dir>/
   _pool_worker.py         Processo worker persistente (gerenciado pelo Go)
-  common/
-    common.py             Utilitários Python compartilhados
   runtime.py              Helpers de runtime compartilhados (opcional)
-  get_weather_forecast/
+  <tool>/
     manifest.json
     main.py
-  orders_checkout/
-    manifest.json
-    main.py
+    .env.example          Variáveis de ambiente esperadas pela tool
 ```
 
 ### Formato do Manifesto
@@ -492,30 +552,16 @@ Cada worker serializa chamadas com um mutex. Se um worker morrer, é substituíd
 
 ### Retry com Backoff Exponencial
 
-Erros transitórios de providers - HTTP 429, 503, 502, mensagens contendo `rate limit`, `overloaded` ou `too many requests` - acionam até **2 retentativas** com backoff exponencial a partir de **500 ms** (`delay = 500ms × 2^tentativa`).
+Erros transitórios de providers: HTTP 429, 503, 502, mensagens contendo `rate limit`, `overloaded` ou `too many requests` acionam até **2 retentativas** com backoff exponencial a partir de **500 ms** (`delay = 500ms × 2^tentativa`).
 
-### Toolpacks Disponíveis
+### Toolpacks de Exemplo (pizzaria)
 
 | Toolpack | Descrição |
 |---|---|
-| `cpf_cnpj_validator` | Valida CPF/CNPJ brasileiros |
-| `emit_registration_update_code` | Emite código de verificação para atualização cadastral |
+| `create_order` | Registra um novo pedido |
 | `finish` | Sinaliza o encerramento da conversa |
-| `get_application_information` | Recupera detalhes de aplicação de serviço |
-| `get_application_status` | Retorna status da aplicação |
-| `get_billets` | Recupera boletos de pagamento |
-| `get_client` | Consulta dados do cliente |
-| `get_contract_applications` | Lista aplicações de contrato |
-| `get_occurrences` | Retorna ocorrências de suporte |
-| `get_plans` | Lista planos de serviço disponíveis |
-| `get_weather_forecast` | Retorna previsão do tempo por cidade/UF ou CEP |
-| `orders_checkout` | Registra um pedido confirmado (grava em arquivo local) |
-| `redeem_application` | Resgata uma aplicação de serviço |
-| `registration_update` | Atualiza cadastro do cliente |
-| `title_settle_and_unblock` | Liquida título e desbloqueia contrato |
-| `transfer` | Realiza uma operação de transferência |
-| `unblock_contract` | Desbloqueia um contrato |
-| `validate_verification_code` | Valida um código de verificação emitido |
+| `get_menu` | Retorna o cardápio disponível |
+| `get_order_status` | Consulta o status de um pedido existente |
 
 ---
 
@@ -523,7 +569,7 @@ Erros transitórios de providers - HTTP 429, 503, 502, mensagens contendo `rate 
 
 ### `POST /chat`
 
-Chat síncrono - aguarda a resposta completa do agente.
+Chat síncrono: aguarda a resposta completa do agente.
 
 **Requisição:**
 
@@ -532,7 +578,7 @@ Chat síncrono - aguarda a resposta completa do agente.
   "history": [
     {
       "input":  "{\"protocol\":\"site\",\"name\":\"Ana\"}",
-      "output": "Olá! Sou a Aurora, sua assistente de previsão do tempo."
+      "output": "Olá! Sou a Nina, sua assistente de atendimento."
     }
   ],
   "text": "Qual é a previsão do tempo para Belém/PA?",
@@ -544,8 +590,8 @@ Chat síncrono - aguarda a resposta completa do agente.
 }
 ```
 
-- `history` - obrigatório; ao menos um turno.
-- `text` ou `media` - ao menos um é obrigatório.
+- `history`: obrigatório; ao menos um turno.
+- `text` ou `media`: ao menos um é obrigatório.
 - `media.type` - `image`, `audio` ou `document`.
 
 **Resposta:**
@@ -576,6 +622,7 @@ Chat síncrono - aguarda a resposta completa do agente.
 | `X-RAG-Used` | `true` se contexto RAG foi injetado |
 | `X-Cache-Hit` | `true` se a resposta veio do cache |
 | `X-Latency-Ms` | Latência de ponta a ponta em milissegundos |
+| `X-Request-ID` | UUID único gerado por requisição (útil para rastreamento em logs) |
 
 ---
 
@@ -620,7 +667,7 @@ Aceita dois formatos detectados automaticamente pelo `Content-Type`:
 
 ---
 
-#### Opção 1 — Texto direto (`application/json`)
+#### Opção 1: Texto direto (`application/json`)
 
 ```json
 {
@@ -638,7 +685,7 @@ Aceita dois formatos detectados automaticamente pelo `Content-Type`:
 
 ---
 
-#### Opção 2 — Upload de arquivo (`multipart/form-data`)
+#### Opção 2: Upload de arquivo (`multipart/form-data`)
 
 ```bash
 curl -X POST http://localhost:3000/knowledge/ingest \
@@ -652,9 +699,7 @@ curl -X POST http://localhost:3000/knowledge/ingest \
 | `category` | não | Rótulo do grupo lógico (metadado no Qdrant) |
 | `source` | não | Origem do documento; padrão: nome do arquivo |
 
-**Extensões aceitas:** `.md`, `.markdown`, `.txt`, `.csv` — limite de 10 MB por upload.
-
-O arquivo é fragmentado com a mesma lógica de chunking da carga estática (overlap de sentenças para `.md`/`.txt`, agrupamento de linhas para `.csv`).
+**Extensões aceitas:** `.md`, `.markdown`, `.txt`, `.csv` limite de 10 MB por upload.
 
 ---
 
@@ -722,7 +767,7 @@ Retorna um snapshot JSON do estado da aplicação:
 
 ### `GET /health/live`
 
-Probe de **liveness** , confirma que o processo está em execução. Não avalia o estado dos providers. Retorna sempre `200` enquanto o processo estiver vivo.
+Probe de **liveness** confirma que o processo está em execução. Não avalia o estado dos providers. Retorna sempre `200` enquanto o processo estiver vivo.
 
 ```json
 {"status": "ok"}
@@ -732,16 +777,14 @@ Probe de **liveness** , confirma que o processo está em execução. Não avalia
 
 ### `GET /health/ready`
 
-Probe de **readiness** , indica se o agente está apto a servir requisições. Retorna `503` quando todos os providers configurados foram tentados e nenhum completou uma requisição com sucesso (100% de erro em todos).
+Probe de **readiness** indica se o agente está apto a servir requisições. Retorna `503` quando todos os providers configurados foram tentados e nenhum completou uma requisição com sucesso.
 
 **Resposta `200` (pronto):**
-
 ```json
 {"status": "ok"}
 ```
 
 **Resposta `503` (degradado):**
-
 ```json
 {"status": "degraded", "reason": "all LLM providers are failing"}
 ```
@@ -778,6 +821,8 @@ Retorna um snapshot JSON de métricas de runtime para troubleshooting operaciona
 
 Quando `mcp.enabled = true`, o agente inicia um servidor Model Context Protocol em `mcp.addr` (padrão `:8090`). O mesmo conjunto de toolpacks carregado no startup é exposto para qualquer cliente MCP compatível. Os schemas das tools são derivados diretamente dos arquivos `manifest.json`.
 
+Se `mcp.token` estiver preenchido, o servidor exige autenticação **Bearer** no header `Authorization`. Requisições sem token ou com token incorreto são rejeitadas com `401`.
+
 ---
 
 ## Observabilidade
@@ -794,11 +839,13 @@ Categorias de métricas:
 
 - Contagem, latência e erros de requisições HTTP
 - Contagem, latência e uso de tokens de inferência LLM
-- Contagem, latência e erros de execução de tools
+- Contagem, latência e erros de execução de tools (por nome de tool)
 - Taxas de cache hit/miss (resposta e embedding)
-- Contagens de fallback de provider e sessões
-- Contagem e latência de recuperação RAG
-- Métricas de runtime Go
+- Contagens de fallback de provider e sessões ativas por provider
+- Contagem e latência de recuperação RAG e ingestão de conhecimento
+- Métricas de runtime Go (goroutines, heap)
+
+Os dashboards Grafana pré-configurados ficam em `.docker/grafana/dashboards/` e são provisionados automaticamente ao subir a stack de desenvolvimento.
 
 ### Logs
 
@@ -806,19 +853,40 @@ Logs JSON estruturados no `log_level` configurado. Tracebacks Python dos subproc
 
 ---
 
-## Personas e Ativos do Repositório
+## Exemplos Incluídos
 
-O repositório inclui materiais de referência para três personas de demonstração:
+O diretório `examples/` contém um caso de uso completo: **Pizzaria Bella Napoli** que pode ser usado como ponto de partida para novos domínios.
 
-| Persona | Prompts | Conhecimento |
+### Estrutura
+
+```
+examples/
+  tools/
+    create_order/     Registra pedidos (grava em arquivo local)
+    finish/           Encerra a conversa
+    get_menu/         Retorna cardápio com preços
+    get_order_status/ Consulta status de pedido por ID
+    runtime.py        Helpers compartilhados entre tools
+    _pool_worker.py   Worker persistente
+  knowledge/
+    kb_pizzaria/
+      01_cardapio.md
+      02_fluxo_pedido.md
+      03_pagamentos.md
+      04_informacoes_fixas.md
+      05_promocoes.md
+    knowledge.json    Índice de chunks para o RAG
+```
+
+### Playground
+
+O diretório `playground/` contém integrações prontas para testar o agente em plataformas de mensageria:
+
+| Integração | Localização | Descrição |
 |---|---|---|
-| Agendamento médico | `resources/prompts/medical/` | `resources/knowledge/medical/` |
-| Pedido de pizzaria | `resources/prompts/pizzaria/` | `resources/knowledge/pizzaria/` |
-| Assistente de clima | `resources/prompts/weather/` | - |
-
-Cenários de conversa de exemplo estão em `examples/chat_scenarios/`.
-
-A árvore `resources/` é para referência versionada. Os caminhos de runtime são definidos em `config.yml` e normalmente apontam para `data/` ou diretórios locais.
+| Telegram | `playground/telegram/` | Bot Telegram completo usando a biblioteca `go-telegram/bot` |
+| WhatsApp | `playground/whatsapp/` | Integração via `whatsmeow` |
+| Cenários de chat | `playground/chat_scenarios/` | Runner de cenários de conversa para testes automatizados |
 
 ---
 
@@ -829,7 +897,7 @@ A árvore `resources/` é para referência versionada. Os caminhos de runtime s�
 go test ./...
 
 # Executar com detector de corrida
-scripts/sh/test.sh
+make test
 
 # Executar um pacote específico
 go test ./internal/agent/...
@@ -841,7 +909,7 @@ go test ./internal/handlers/...
 
 ## Solução de Problemas
 
-**Tool calls não acontecem - modelo descreve uma ação em vez de executar:**
+**Tool calls não acontecem modelo descreve uma ação em vez de executar:**
 - Verifique `native_tool_caller` para o provider ativo.
 - Confirme que os caminhos de `tool_prompt` e `schema_template` estão corretos e os arquivos existem.
 - Aumente `log_level` para `debug` e inspecione o prompt completo enviado ao LLM.
@@ -850,17 +918,16 @@ go test ./internal/handlers/...
 - Confirme `rag.enabled = true`.
 - Verifique a conectividade com o Qdrant (`qdrant_url`).
 - Confirme que `llm_routing.default_embedder` aponta para um provider que declara a capacidade `embedder`.
-- Verifique `rag_chunks_loaded` em `/health` - se for `0`, a indexação falhou no startup.
+- Verifique `rag_chunks_loaded` em `/health` se for `0`, a indexação falhou no startup.
 
 **Requisições encerrando por timeout:**
 - Aumente `server.write_timeout` (deve ser ≥ `server.request_timeout`).
 - Se usar balanceamento de carga, `load_balancing.timeout` deve ser menor que `server.request_timeout`.
 
 **Tool Python falha ao iniciar:**
-- Confirme que `tools.toolpacks_dir` está correto.
+- Confirme que `tools.toolpacks_dir` está correto e contém `_pool_worker.py` na raiz.
 - Valide cada `manifest.json` (campos obrigatórios: `name`, `description`, `runtime`, `entrypoint`, `schema`).
 - Confirme que `python3` (ou `TOOLPACKS_PYTHON_BIN`) está no PATH.
-- Confirme que `_pool_worker.py` existe na raiz do diretório de toolpacks (obrigatório para o pool de workers).
 
 **Tool Python falha durante a execução:**
 - O stderr do subprocesso Python é encaminhado para o log do processo Go.
@@ -868,7 +935,7 @@ go test ./internal/handlers/...
 - Verifique se as variáveis de ambiente exigidas pela tool estão definidas.
 
 **Respostas idênticas repetidas (cache hit inesperado):**
-- Verifique `cache_hit` no corpo da resposta.
+- Verifique `cache_hit` no corpo da resposta ou o header `X-Cache-Hit`.
 - Ajuste `cache.response_ttl_interval` ou varie o conteúdo do histórico para contornar o cache.
 
 **`/health/ready` retorna 503:**
@@ -877,18 +944,9 @@ go test ./internal/handlers/...
 - Causas comuns: chave de API inválida, provider fora do ar, limite de taxa atingido sem recuperação.
 - O probe volta a `200` automaticamente assim que qualquer provider completar uma requisição com sucesso.
 
-**`/health/ready` retorna 503 logo após o startup:**
-- Normal se o agente ainda não recebeu nenhuma requisição , providers com zero tentativas são considerados saudáveis.
-- Se o `503` aparecer antes de qualquer requisição, verifique se a configuração de providers está correta.
-
-**`POST /knowledge/ingest` retorna 400 (extensão não suportada):**
-- Upload via `multipart/form-data` com extensão diferente de `.md`, `.txt`, `.markdown` ou `.csv`.
-- Converta o arquivo para um dos formatos aceitos ou use a opção JSON (`application/json`) com o conteúdo como texto.
-
 **`POST /knowledge/ingest` retorna 422 (dimension mismatch):**
 - O modelo de embedding foi trocado após a criação da coleção Qdrant.
-- A coleção foi criada com um modelo que produz vetores de dimensão X; o embedder atual produz dimensão Y.
-- Solução: apague a coleção Qdrant e reinicie o agente (re-indexação ocorre no startup com `qdrant_reindex_on_boot = true`) antes de usar o endpoint de ingestão.
+- Apague a coleção Qdrant e reinicie o agente (re-indexação ocorre no startup com `qdrant_reindex_on_boot = true`).
 
 **`POST /knowledge/ingest` retorna 500:**
 - Verifique se `rag.enabled = true` e o agente está conectado ao Qdrant.
@@ -903,6 +961,7 @@ go test ./internal/handlers/...
 
 ## Segurança
 
-- Use substituição de variáveis de ambiente ou um gerenciador de segredos em produção.
-- O pool de workers Python executa scripts Python arbitrários do `toolpacks_dir`; certifique-se de que esse diretório não seja gravável por usuários não confiáveis.
-
+- Use substituição de variáveis de ambiente ou um gerenciador de segredos em produção nunca commite o `config.yml` com chaves reais.
+- O servidor MCP suporta autenticação Bearer via `mcp.token`; habilite-a em ambientes expostos.
+- O pool de workers Python executa scripts do `toolpacks_dir`; certifique-se de que esse diretório não seja gravável por usuários não confiáveis.
+- O middleware de rate limiting protege `/chat` e `/chat/stream` contra abuso por IP.
