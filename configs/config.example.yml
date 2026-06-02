@@ -1,0 +1,131 @@
+env: "dev"
+log_level: "debug"
+
+telemetry:
+  enabled: true
+  otlp_enabled: false
+  service_name: "attenvia-connect"
+  service_version: "1.0.0"
+  environment: "dev"
+  otlp_endpoint: "jaeger:4317"
+  otlp_insecure: true
+  metrics_host: "0.0.0.0"
+  metrics_port: 9464
+  metrics_path: "/metrics"
+
+server:
+  port: 3000
+  read_timeout: "30s"
+  write_timeout: "150s"
+  idle_timeout: "60s"
+  request_timeout: "120s"
+
+llm_providers:
+  ollama:
+    base_url: "http://127.0.0.1:11434"
+    system_prompt: "./data/examples/prompts/qwen3_8b_system_rag.txt"
+    schema_template: "./schemas/ollama_schema.json"
+    user_prompt_prefix: ""
+    model: "qwen3:4b"
+    embedding_model: "mxbai-embed-large:335m"
+    num_ctx: 4096
+    num_predict: 768
+    temperature: 0.35
+    top_k: 20
+    top_p: 0.9
+    repeat_penalty: 1.12
+    max_tokens: 768
+    native_tool_caller: true
+    capabilities:
+      - "text"
+      - "embedder"
+
+  openai:
+    document_identifier_prompt: "./data/examples/prompts/gpt_4o_mini_document_identifier.txt"
+    api_key: "<OPENAI_API_KEY>"
+    base_url: "https://api.openai.com/v1"
+    schema_template: "./schemas/openai_gpt4_schema.json"
+    user_prompt_prefix: ""
+    model: "gpt-4o-mini"
+    temperature: 0.6
+    max_tokens: 1024
+    system_prompt: "./data/examples/prompts/gpt_4o_mini_system.txt"
+    tool_prompt: "./data/examples/prompts/gpt_4o_mini_tool.txt"
+    tool_router_prompt: "./data/examples/prompts/gpt_4o_mini_tool_router.txt"
+    native_tool_caller: false
+    capabilities:
+      - "text"
+      - "audio"
+      - "image"
+
+  openrouter:
+    system_prompt: "./data/examples/prompts/gpt_4o_mini_system.txt"
+    tool_prompt: "./data/examples/prompts/gpt_4o_mini_tool.txt"
+    tool_router_prompt: "./data/examples/prompts/gpt_4o_mini_tool_router.txt"
+    document_identifier_prompt: "./data/examples/prompts/gpt_4o_mini_document_identifier.txt"
+    api_key: "<OPENROUTER_API_KEY>"
+    base_url: "https://openrouter.ai/api/v1"
+    site_url: "https://your-site.example"
+    app_name: "attenvia-connect"
+    schema_template: "./schemas/openrouter_schema.json"
+    user_prompt_prefix: ""
+    model: "openai/gpt-4o-mini"
+    temperature: 0.6
+    max_tokens: 1024
+    native_tool_caller: false
+    capabilities:
+      - "text"
+      - "audio"
+      - "image"
+
+llm_routing:
+  default_embedder: "ollama"
+  pinning_session: true
+  priority:
+    - "openrouter"
+    - "openai"
+    - "ollama"
+  load_balancing:
+    enabled: false
+    mode: "both"
+    timeout: "300s"
+    sessions: 1000
+
+cache:
+  response_ttl_interval: "5m"
+  response_cleanup_interval: "1m"
+  embedding_ttl_interval: "24h"
+  embedding_cleanup_interval: "30m"
+  max_response: 1000
+
+context:
+  max_context_tokens: 3000
+  max_history_turns: 4
+  max_tool_iter: 6
+
+mcp:
+  addr: ":8090"
+  enabled: false
+  request_timeout: "60m"
+
+tools:
+  toolpacks_dir: "./toolpacks"
+
+rag:
+  enabled: true
+  top_k: 6
+  min_score: 0.35
+  knowledge_path: "./data/examples/knowledge/knowledge.json"
+  retrieval_mode: "hybrid"
+  force_always: false
+  embed_workers: 4
+  reranker_url: ""
+  reranker_path: "/v1/rerank"
+  reranker_api_key: ""
+  reranker_model: "BAAI/bge-reranker-v2-m3"
+  reranker_candidates: 14
+  reranker_timeout: "15s"
+  qdrant_url: "http://127.0.0.1:6333"
+  qdrant_api_key: ""
+  qdrant_collection: "knowledge"
+  qdrant_reindex_on_boot: true
