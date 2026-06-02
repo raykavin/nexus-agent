@@ -1,0 +1,24 @@
+{
+  "name": "get_menu",
+  "description": "Retorna o cardápio da Pizzaria Bella Napoli com sabores, ingredientes, tamanhos e preços. Pode filtrar por categoria.",
+  "runtime": "python",
+  "entrypoint": "main.py",
+  "cache_ttl": "medium",
+  "timeout": "10s",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "category": {
+        "type": "string",
+        "description": "Categoria para filtrar o cardápio. Use 'all' para retornar tudo.",
+        "enum": ["all", "tradicionais", "especiais", "doces", "bebidas", "bordas"]
+      },
+      "flavor": {
+        "type": "string",
+        "description": "Nome específico de um sabor para consultar ingredientes e preços. Opcional."
+      }
+    },
+    "required": ["category"],
+    "additionalProperties": false
+  }
+}

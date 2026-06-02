@@ -1,0 +1,22 @@
+{
+  "name": "get_order_status",
+  "description": "Consulta o status atual de um pedido na Pizzaria Bella Napoli pelo número do pedido ou telefone do cliente.",
+  "runtime": "python",
+  "entrypoint": "main.py",
+  "cache_ttl": "none",
+  "timeout": "10s",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "order_id": {
+        "type": "string",
+        "description": "Número do pedido gerado no momento do registro. Opcional se informar o telefone."
+      },
+      "customer_phone": {
+        "type": "string",
+        "description": "Telefone do cliente para buscar o pedido mais recente. Opcional se informar o order_id."
+      }
+    },
+    "additionalProperties": false
+  }
+}
