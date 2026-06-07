@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raykavin/gorag/cache"
 	"github.com/raykavin/nexus/internal/port"
 )
 
@@ -135,8 +134,8 @@ func TestHealthPayloadJSONTags(t *testing.T) {
 		},
 		UptimeSeconds: 42,
 		CacheStats: healthCacheStatsPayload{
-			Response:  cache.CacheStats{Hits: 1, Misses: 2, Size: 3, HitRate: 0.5},
-			Embedding: cache.CacheStats{Hits: 4, Misses: 5, Size: 6, HitRate: 0.4},
+			Response:  port.CacheStats{Hits: 1, Misses: 2, Size: 3, HitRate: 0.5},
+			Embedding: port.CacheStats{Hits: 4, Misses: 5, Size: 6, HitRate: 0.4},
 		},
 		RAGChunksLoaded: 7,
 		MCPEnabled:      true,

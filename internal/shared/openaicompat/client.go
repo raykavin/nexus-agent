@@ -25,6 +25,24 @@ const (
 	defaultHTTPTimeout             = 60 * time.Second
 )
 
+// DefaultOpenAICompatSchemaTemplate is the shared request-schema template for
+// all OpenAI-compatible backends (openai, openrouter).
+const DefaultOpenAICompatSchemaTemplate = `{
+  "generated_at": "{{ .GeneratedAt }}",
+  "provider": "{{ .Provider }}",
+  "model": "{{ .Model }}",
+  "stage": "{{ .Stage }}",
+  "stream": {{ .Stream }},
+  "request": {
+    "endpoint": "/chat/completions",
+    "model": "{{ .Options.Model }}",
+    "temperature": {{ .Options.Temperature }},
+    "max_tokens": {{ .Options.MaxTokens }}
+  },
+  "messages": []
+}
+`
+
 var audioExtensions = map[string]string{
 	"audio/mpeg":  ".mp3",
 	"audio/wav":   ".wav",

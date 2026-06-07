@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/raykavin/nexus/internal/agent"
+	"github.com/raykavin/nexus/internal/knowledge"
 	"github.com/raykavin/nexus/internal/port"
 )
 
@@ -96,9 +97,9 @@ func handleFileIngest(c *gin.Context, a *agent.Agent, log port.Logger) {
 func writeIngestResult(c *gin.Context, n int, err error, log port.Logger) {
 	if err != nil {
 		switch {
-		case errors.Is(err, agent.ErrEmptyIngestText), errors.Is(err, agent.ErrEmptyIngestFile):
+		case errors.Is(err, knowledge.ErrEmptyIngestText), errors.Is(err, knowledge.ErrEmptyIngestFile):
 			writeErrorMessage(c, http.StatusBadRequest, err.Error())
-		case errors.Is(err, agent.ErrEmbeddingDimMismatch):
+		case errors.Is(err, knowledge.ErrEmbeddingDimMismatch):
 			writeErrorMessage(c, http.StatusUnprocessableEntity, err.Error())
 		default:
 			log.WithError(err).Error("knowledge ingestion failed")

@@ -48,6 +48,35 @@ type ApprovalConfigProvider interface {
 	GetTimeout() time.Duration
 }
 
+// OllamaProviderConfig exposes Ollama-specific generation parameters.
+// Consumers that only need these fields can depend on this narrower interface
+// instead of the full LLMProviderConfig.
+type OllamaProviderConfig interface {
+	// GetNumCtx returns the context window size in tokens.
+	GetNumCtx() int
+	// GetNumPredict returns the maximum number of tokens to generate.
+	GetNumPredict() int
+}
+
+// OpenRouterProviderConfig exposes the attribution headers required by OpenRouter.
+// Consumers that only need site attribution can depend on this narrower interface.
+type OpenRouterProviderConfig interface {
+	// GetSiteURL returns the site URL sent in the HTTP-Referer header.
+	GetSiteURL() string
+	// GetAppName returns the application name sent in the X-Title header.
+	GetAppName() string
+}
+
+// EmbeddingProviderConfig exposes settings used exclusively when building an
+// embedding model. Consumers that only perform embedding can depend on this
+// narrower interface instead of the full LLMProviderConfig.
+type EmbeddingProviderConfig interface {
+	// GetEmbeddingModel returns the embedding model name.
+	GetEmbeddingModel() string
+	// GetBaseURL returns the provider base URL.
+	GetBaseURL() string
+}
+
 // LLMProviderConfig exposes common configuration values for any LLM provider.
 type LLMProviderConfig interface {
 	// GetName returns the normalized provider name (for example: openai, ollama).

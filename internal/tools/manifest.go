@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/raykavin/nexus/internal/models"
+	"github.com/raykavin/nexus/internal/port"
 )
 
 const manifestFileName = "manifest.json"
@@ -147,12 +148,14 @@ func validateManifest(m *manifest, dir string) error {
 		return fmt.Errorf("description is required")
 	case m.Runtime == "":
 		return fmt.Errorf("runtime is required")
-	case m.Runtime != "python":
-		return fmt.Errorf("unsupported runtime %q", m.Runtime)
 	case m.Schema.Type == "":
 		return fmt.Errorf("schema.type is required")
 	case strings.ToLower(strings.TrimSpace(m.Schema.Type)) != "object":
 		return fmt.Errorf("schema.type must be object")
+	}
+
+	if _, ok := port.SupportedToolRuntimes[port.ToolRuntime(m.Runtime)]; !ok {
+		return fmt.Errorf("unsupported runtime %q", m.Runtime)
 	}
 
 	switch m.CacheTTL {

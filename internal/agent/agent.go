@@ -9,12 +9,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/raykavin/nexus/internal/models"
-	"github.com/raykavin/nexus/internal/port"
-
-	"github.com/raykavin/gomcp/server"
 	"github.com/raykavin/gorag/cache"
 	"github.com/raykavin/gorag/engine"
+	"github.com/raykavin/nexus/internal/knowledge"
+	"github.com/raykavin/nexus/internal/models"
+	"github.com/raykavin/nexus/internal/port"
 	"github.com/tmc/langchaingo/llms"
 	"github.com/tmc/langchaingo/vectorstores"
 	"golang.org/x/sync/singleflight"
@@ -152,20 +151,21 @@ type Agent struct {
 	ragForceAlways bool
 
 	// ingestor handles dynamic knowledge ingestion at runtime.
-	ingestor *KnowledgeIngestor
+	ingestor *knowledge.KnowledgeIngestor
 
-	ragEngine   *engine.RAGEngine
-	respCache   *cache.ResponseCache
-	mcpServer   *server.MCPServer
+	ragQuerier  port.RAGQuerier      // abstracts the RAG engine (DIP: no pkg/gorag import needed)
+	ragEngine   *engine.RAGEngine    // retained only for EmbeddingCacheStats until health types migrate
+	respCache   *cache.ResponseCache // retained: Get/Set return gorag types not yet abstracted
 	metrics     *metrics
 	otelMetrics *otelMetrics
 }
 
 // NewAgent constructs an Agent from the given dependencies.
+// The mcpServer is no longer owned by the agent; it is managed independently
+// in the composition root (cmd/api or internal/bootstrap).
 func NewAgent(
 	ragEngine *engine.RAGEngine,
 	respCache *cache.ResponseCache,
-	mcpServer *server.MCPServer,
 	toolDefs []ToolDef,
 	cacheTTL CacheTTLPolicy,
 	adapters []port.ChatModelProviderAdapter,
@@ -199,9 +199,9 @@ func NewAgent(
 		cfg:                  cfg,
 		providers:            providers,
 		providerPriority:     priority,
+		ragQuerier:           newRAGQuerierAdapter(ragEngine),
 		ragEngine:            ragEngine,
 		respCache:            respCache,
-		mcpServer:            mcpServer,
 		metrics:              &metrics{},
 		routingMode:          mode,
 		log:                  log,
@@ -233,21 +233,24 @@ func (a *Agent) ToolCaller() *ToolCaller {
 
 // RAGChunksLoaded returns the number of knowledge chunks loaded into the vector store.
 func (a *Agent) RAGChunksLoaded() int {
-	if a == nil || a.ragEngine == nil {
+	if a == nil || a.ragQuerier == nil {
 		return 0
 	}
-	return a.ragEngine.ChunksLoaded()
+	return a.ragQuerier.ChunksLoaded()
 }
 
 // ResponseCacheStats returns statistics for the response cache.
-func (a *Agent) ResponseCacheStats() cache.CacheStats { return a.respCache.Stats() }
+func (a *Agent) ResponseCacheStats() port.CacheStats {
+	s := a.respCache.Stats()
+	return port.CacheStats{Hits: s.Hits, Misses: s.Misses, Size: s.Size, HitRate: s.HitRate}
+}
 
 // EmbeddingCacheStats returns statistics for the embedding cache.
-func (a *Agent) EmbeddingCacheStats() cache.CacheStats {
-	if a == nil || a.ragEngine == nil {
-		return cache.CacheStats{}
+func (a *Agent) EmbeddingCacheStats() port.CacheStats {
+	if a == nil || a.ragQuerier == nil {
+		return port.CacheStats{}
 	}
-	return a.ragEngine.EmbeddingCacheStats()
+	return a.ragQuerier.EmbeddingCacheStats()
 }
 
 // Run processes a chat request and returns the agent's response.
@@ -410,7 +413,7 @@ func capabilitySetKey(caps map[port.LLMCapability]struct{}) string {
 }
 
 // SetKnowledgeIngestor attaches a KnowledgeIngestor for runtime document ingestion.
-func (a *Agent) SetKnowledgeIngestor(ingestor *KnowledgeIngestor) {
+func (a *Agent) SetKnowledgeIngestor(ingestor *knowledge.KnowledgeIngestor) {
 	a.ingestor = ingestor
 }
 

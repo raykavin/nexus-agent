@@ -1,4 +1,4 @@
-package agent
+package knowledge
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/raykavin/nexus/internal/knowledge"
 	"github.com/tmc/langchaingo/embeddings"
 	"github.com/tmc/langchaingo/schema"
 	"github.com/tmc/langchaingo/vectorstores"
@@ -60,7 +59,7 @@ func (ki *KnowledgeIngestor) IngestText(
 		return 0, ErrEmptyIngestText
 	}
 
-	rawChunks := knowledge.SplitText(text)
+	rawChunks := SplitText(text)
 	docs := make([]schema.Document, 0, len(rawChunks))
 	cat := strings.TrimSpace(category)
 	src := strings.TrimSpace(source)
@@ -109,7 +108,7 @@ func (ki *KnowledgeIngestor) IngestFile(
 		return 0, ErrEmptyIngestFile
 	}
 
-	rawChunks, err := knowledge.SplitFileContent(filename, content)
+	rawChunks, err := SplitFileContent(filename, content)
 	if err != nil {
 		return 0, err
 	}
@@ -148,8 +147,6 @@ func (ki *KnowledgeIngestor) IngestFile(
 	return len(docs), nil
 }
 
-// validateEmbeddingDim embeds a sample text and checks its dimension against
-// the expected value. A zero expectedDim skips the validation.
 func (ki *KnowledgeIngestor) validateEmbeddingDim(ctx context.Context, sample string) error {
 	if ki.expectedDim == 0 {
 		return nil

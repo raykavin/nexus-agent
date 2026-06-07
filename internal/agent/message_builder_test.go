@@ -8,10 +8,12 @@ import (
 )
 
 func TestResolveSystemPromptAppendsRoleSystemContext(t *testing.T) {
+	eng := ragengine.NewRAGEngine(nil, nil, nil, ragengine.Config{
+		SystemPrompt: "fixed role-system context",
+	})
 	a := &Agent{
-		ragEngine: ragengine.NewRAGEngine(nil, nil, nil, ragengine.Config{
-			SystemPrompt: "fixed role-system context",
-		}),
+		ragEngine:  eng,
+		ragQuerier: newRAGQuerierAdapter(eng),
 	}
 
 	got, err := a.resolveSystemPrompt(&providerRuntime{systemPrompt: "base-system"}, "")

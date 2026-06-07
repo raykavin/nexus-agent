@@ -50,11 +50,11 @@ func (a *Agent) resolveSystemPrompt(provider *providerRuntime, userPrompt string
 		return "", ErrMissingSystemPrompt
 	}
 
-	if a == nil || a.ragEngine == nil {
+	if a == nil || a.ragQuerier == nil {
 		return systemPrompt, nil
 	}
 
-	if roleSystemContext := strings.TrimSpace(a.ragEngine.SystemPrompt()); roleSystemContext != "" {
+	if roleSystemContext := strings.TrimSpace(a.ragQuerier.SystemPrompt()); roleSystemContext != "" {
 		return systemPrompt + "\n\n" + roleSystemContext, nil
 	}
 	return systemPrompt, nil
@@ -62,7 +62,7 @@ func (a *Agent) resolveSystemPrompt(provider *providerRuntime, userPrompt string
 
 // queryRAG runs a RAG lookup and logs the result.
 func (a *Agent) queryRAG(ctx context.Context, text string) (string, bool, error) {
-	if !a.cfg.RAGEnabled || a.ragEngine == nil {
+	if !a.cfg.RAGEnabled || a.ragQuerier == nil {
 		return "", false, nil
 	}
 	if text = strings.TrimSpace(text); text == "" {
@@ -78,7 +78,7 @@ func (a *Agent) queryRAG(ctx context.Context, text string) (string, bool, error)
 	if a.ragStore != nil {
 		ragContext, ragUsed, err = a.queryRAGWithScores(ctx, text)
 	} else {
-		ragContext, ragUsed, err = a.ragEngine.Query(ctx, text)
+		ragContext, ragUsed, err = a.ragQuerier.Query(ctx, text)
 	}
 	if err != nil {
 		return "", false, err

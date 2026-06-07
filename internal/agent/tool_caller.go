@@ -56,6 +56,24 @@ var (
 type JSONSchema = models.JSONSchema
 type SchemaField = models.SchemaField
 
+// InferenceStrategy abstracts a single step of the tool-calling reasoning loop.
+// Both native function-calling and JSON-fallback modes implement this contract,
+// which makes it possible to add new strategies (e.g. ReAct, chain-of-thought)
+// without modifying ToolCaller.Execute.
+type InferenceStrategy interface {
+	// Step performs one inference iteration. It appends tool results to working
+	// and logs to toolCallLogs, then returns:
+	//   - final:    the model's text when no tool was called
+	//   - usedTool: true when at least one tool call was executed
+	//   - err:      a terminal error that should abort the loop
+	Step(
+		ctx context.Context,
+		llm llms.Model,
+		working *[]models.Message,
+		toolCallLogs *[]models.ToolCallLog,
+	) (final string, usedTool bool, err error)
+}
+
 // ToolCaller manages tool definitions and drives the reasoning loop.
 type ToolCaller struct {
 	provider         LLMProvider
@@ -226,6 +244,28 @@ func (tc *ToolCaller) LLMTools() []llms.Tool { return tc.llmTools() }
 
 // Reasoning loop
 
+// nativeStrategy wraps stepNative as an InferenceStrategy.
+type nativeStrategy struct{ tc *ToolCaller }
+
+func (s nativeStrategy) Step(ctx context.Context, llm llms.Model, working *[]models.Message, logs *[]models.ToolCallLog) (string, bool, error) {
+	return s.tc.stepNative(ctx, llm, working, logs)
+}
+
+// fallbackStrategy wraps stepFallbackJSON as an InferenceStrategy.
+type fallbackStrategy struct{ tc *ToolCaller }
+
+func (s fallbackStrategy) Step(ctx context.Context, llm llms.Model, working *[]models.Message, logs *[]models.ToolCallLog) (string, bool, error) {
+	return s.tc.stepFallbackJSON(ctx, llm, working, logs)
+}
+
+// strategy returns the InferenceStrategy to use for this ToolCaller's mode.
+func (tc *ToolCaller) strategy() InferenceStrategy {
+	if tc.nativeMode {
+		return nativeStrategy{tc}
+	}
+	return fallbackStrategy{tc}
+}
+
 // Execute runs the reasoning loop until a final answer is produced or the iteration limit is reached.
 func (tc *ToolCaller) Execute(
 	ctx context.Context,
@@ -245,14 +285,10 @@ func (tc *ToolCaller) Execute(
 	ctx = WithToolResultStore(ctx)
 
 	working := append([]models.Message(nil), messages...)
+	strategy := tc.strategy()
 
 	for i := 0; i < tc.maxIter; i++ {
-		step := tc.stepFallbackJSON
-		if tc.nativeMode {
-			step = tc.stepNative
-		}
-
-		final, usedTool, err := step(ctx, llm, &working, toolCallLogs)
+		final, usedTool, err := strategy.Step(ctx, llm, &working, toolCallLogs)
 		if err != nil {
 			return "", err
 		}

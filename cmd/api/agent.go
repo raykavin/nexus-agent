@@ -12,6 +12,7 @@ import (
 	"github.com/raykavin/gorag/cache"
 	"github.com/raykavin/gorag/engine"
 	"github.com/raykavin/nexus/internal/agent"
+	"github.com/raykavin/nexus/internal/knowledge"
 	ollamaadapter "github.com/raykavin/nexus/internal/ollama"
 	openaiadapter "github.com/raykavin/nexus/internal/openai"
 	openrouteradapter "github.com/raykavin/nexus/internal/openrouter"
@@ -94,7 +95,6 @@ func buildAgent(
 	a, err := agent.NewAgent(
 		ragEngine,
 		respCache,
-		mcpSrv,
 		toolDefs,
 		cacheTTL,
 		adapters,
@@ -106,7 +106,7 @@ func buildAgent(
 	}
 
 	if ragEnabled && ragStore != nil {
-		ingestor, ingestErr := agent.NewKnowledgeIngestor(ragStore, ragEmbedder, ragVectorSize)
+		ingestor, ingestErr := knowledge.NewKnowledgeIngestor(ragStore, ragEmbedder, ragVectorSize)
 		if ingestErr != nil {
 			return nil, nil, nil, fmt.Errorf("failed to initialize knowledge ingestor: %w", ingestErr)
 		}

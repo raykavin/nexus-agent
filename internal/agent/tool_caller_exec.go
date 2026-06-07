@@ -10,86 +10,84 @@ import (
 	"github.com/raykavin/nexus/internal/models"
 )
 
-// execTool invokes a tool by name and returns its output with a structured log entry.
-//
-// Three cross-cutting concerns are applied in order:
-//
-//  1. Approval gate (Topic 4): if the tool's manifest declares
-//     requires_approval=true, execution is paused until a human approves or
-//     rejects via POST /tools/approvals/:id/{approve,reject}. A rejection
-//     returns a structured error payload without calling the underlying tool.
-//
-//  2. Checkpoint (Topic 3b): for tools that do NOT require approval, the
-//     result is looked up in the global CheckpointStore before calling the
-//     tool. On a hit the cached output is returned immediately, preventing
-//     duplicate side effects when the client retries an identical request.
-//     On a miss the result is stored after a successful call.
-//
-//  3. Result offload (Topic 1): outputs larger than
-//     DefaultToolResultOffloadThreshold are moved to a per-request
-//     toolResultStore (attached to ctx by Execute / StreamResponse) and
-//     replaced inline with a compact reference + preview. This keeps the
-//     working-messages context lean regardless of payload size.
+// execTool routes a single tool call through the approval gate (if required),
+// the checkpoint layer (for idempotent retry), and the result-offload layer.
 func (tc *ToolCaller) execTool(
 	ctx context.Context,
 	name, args string,
 ) (string, models.ToolCallLog, error) {
 	def, ok := tc.tools[name]
 	if !ok {
-		log := models.ToolCallLog{
+		entry := models.ToolCallLog{Name: name, Input: args, Output: toolNotFoundErrTmpl}
+		return entry.Output, entry, nil
+	}
+	if def.RequiresApproval {
+		return tc.execWithApprovalGate(ctx, def, name, args)
+	}
+	return tc.execWithCheckpoint(ctx, def, name, args)
+}
+
+// execWithApprovalGate pauses execution until a human approves or rejects the
+// tool call. A rejection returns a structured error without invoking the tool.
+// Approval-gated calls are excluded from the checkpoint to avoid replaying
+// human decisions on retry.
+func (tc *ToolCaller) execWithApprovalGate(
+	ctx context.Context,
+	def ToolDef,
+	name, args string,
+) (string, models.ToolCallLog, error) {
+	if !tc.waitForApproval(ctx, name, args) {
+		entry := models.ToolCallLog{
 			Name:    name,
 			Input:   args,
-			Output:  toolNotFoundErrTmpl,
+			Output:  MustJSON(map[string]any{"success": false, "error": "ação rejeitada pelo operador"}),
 			Success: false,
 		}
-		return log.Output, log, nil
+		return entry.Output, entry, nil
 	}
+	return tc.execAndOffload(ctx, def, name, args)
+}
 
-	// ── Topic 4: Human-in-the-loop approval gate ──────────────────────────
-	if def.RequiresApproval {
-		if !tc.waitForApproval(ctx, name, args) {
-			log := models.ToolCallLog{
-				Name:    name,
-				Input:   args,
-				Output:  MustJSON(map[string]any{"success": false, "error": "ação rejeitada pelo operador"}),
-				Success: false,
-			}
-			return log.Output, log, nil
+// execWithCheckpoint looks up a previously-stored result for this request+seq
+// slot before calling the tool. On a cache miss it calls execAndOffload and
+// saves the result so identical retries skip re-execution.
+func (tc *ToolCaller) execWithCheckpoint(
+	ctx context.Context,
+	def ToolDef,
+	name, args string,
+) (string, models.ToolCallLog, error) {
+	scope := requestScopeFromContext(ctx)
+	seq := -1
+	if scope != nil {
+		seq = scope.nextSeq()
+		if cached, hit := globalCheckpointStore.Get(scope.hash, seq); hit {
+			entry := models.ToolCallLog{Name: name, Input: args, Output: cached, Success: true}
+			return cached, entry, nil
 		}
 	}
 
-	// ── Topic 3b: Checkpoint ──────────────────────────────────────────────
-	// Tools requiring manual approval are intentionally excluded from the
-	// checkpoint: the approval decision is a human act that should not be
-	// replayed automatically on retry.
-	var (
-		scope *requestScope
-		seq   int = -1
-	)
-	if !def.RequiresApproval {
-		scope = requestScopeFromContext(ctx)
-		if scope != nil {
-			seq = scope.nextSeq()
-			if cached, hit := globalCheckpointStore.Get(scope.hash, seq); hit {
-				log := models.ToolCallLog{
-					Name:    name,
-					Input:   args,
-					Output:  cached,
-					Success: true,
-				}
-				return cached, log, nil
-			}
-		}
+	output, entry, err := tc.execAndOffload(ctx, def, name, args)
+	if err == nil && seq >= 0 {
+		globalCheckpointStore.Set(scope.hash, seq, entry.Output)
 	}
+	return output, entry, err
+}
 
-	// ── Execute ───────────────────────────────────────────────────────────
+// execAndOffload calls the tool with a deadline, builds the log entry, and
+// moves the output to the per-request side-store when it exceeds the offload
+// threshold. It does not apply the approval gate or checkpoint.
+func (tc *ToolCaller) execAndOffload(
+	ctx context.Context,
+	def ToolDef,
+	name, args string,
+) (string, models.ToolCallLog, error) {
 	toolCtx, cancel := context.WithTimeout(ctx, defToolTimeout)
 	defer cancel()
 
 	start := time.Now()
 	output, err := def.Tool.Call(toolCtx, args)
 
-	log := models.ToolCallLog{
+	entry := models.ToolCallLog{
 		Name:     name,
 		Input:    args,
 		Output:   truncateToolOutput(output, DefaultMaxToolOutputBytes),
@@ -97,19 +95,12 @@ func (tc *ToolCaller) execTool(
 		Success:  err == nil,
 	}
 	if err != nil {
-		log.Output = MustJSON(map[string]any{"success": false, "error": err.Error()})
-		return log.Output, log, nil
+		entry.Output = MustJSON(map[string]any{"success": false, "error": err.Error()})
+		return entry.Output, entry, nil
 	}
 
-	// Save checkpoint on success (before offload, so the full output is stored).
-	if seq >= 0 {
-		globalCheckpointStore.Set(scope.hash, seq, log.Output)
-	}
-
-	// ── Topic 1: Result offload ───────────────────────────────────────────
-	log.Output = tc.offloadLargeOutput(ctx, name, log.Output)
-
-	return log.Output, log, nil
+	entry.Output = tc.offloadLargeOutput(ctx, name, entry.Output)
+	return entry.Output, entry, nil
 }
 
 // waitForApproval registers a pending approval, optionally emits a

@@ -50,19 +50,5 @@ func (a *Adapter) TranscribeAudio(
 }
 
 func (a *Adapter) DefaultSchemaTemplate() string {
-	return `{
-  "generated_at": "{{ .GeneratedAt }}",
-  "provider": "{{ .Provider }}",
-  "model": "{{ .Model }}",
-  "stage": "{{ .Stage }}",
-  "stream": {{ .Stream }},
-  "request": {
-    "endpoint": "/chat/completions",
-    "model": "{{ .Options.Model }}",
-    "temperature": {{ .Options.Temperature }},
-    "max_tokens": {{ .Options.MaxTokens }}
-  },
-  "messages": []
-}
-`
+	return openaicompat.DefaultOpenAICompatSchemaTemplate
 }

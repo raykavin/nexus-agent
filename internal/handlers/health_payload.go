@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/raykavin/gorag/cache"
 	"github.com/raykavin/nexus/internal/agent"
 	"github.com/raykavin/nexus/internal/port"
 )
@@ -55,8 +54,8 @@ type healthLoadBalancingPayload struct {
 }
 
 type healthCacheStatsPayload struct {
-	Response  cache.CacheStats `json:"response"`
-	Embedding cache.CacheStats `json:"embedding"`
+	Response  port.CacheStats `json:"response"`
+	Embedding port.CacheStats `json:"embedding"`
 }
 
 func buildHealthPayload(
