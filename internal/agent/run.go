@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"strconv"
 	"strings"
 	"time"
@@ -45,8 +46,9 @@ func retryWithBackoff(ctx context.Context, maxRetries int, baseDelay time.Durati
 		if attempt >= maxRetries {
 			break
 		}
-		delay := baseDelay * (1 << attempt) // 500ms, 1s, 2s, …
-		timer := time.NewTimer(delay)
+		base := baseDelay * (1 << attempt)                        // 500ms, 1s, 2s, …
+		jitter := time.Duration(rand.Int63n(int64(base >> 1)))    // 0 – 50 % of base
+		timer := time.NewTimer(base + jitter)
 		select {
 		case <-ctx.Done():
 			timer.Stop()

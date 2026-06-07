@@ -23,6 +23,8 @@ type ConfigProvider interface {
 	GetTelemetry() TelemetryConfigProvider
 	// GetTools returns external toolpack loading configuration.
 	GetTools() ToolsConfigProvider
+	// GetApproval returns human-in-the-loop approval configuration.
+	GetApproval() ApprovalConfigProvider
 	// GetLogLevel returns the application log level.
 	GetLogLevel() string
 	// GetEnv returns the current environment name (for example, dev or prod).
@@ -33,6 +35,17 @@ type ConfigProvider interface {
 type ToolsConfigProvider interface {
 	// GetToolpacksDir returns the filesystem path that contains toolpack manifests.
 	GetToolpacksDir() string
+}
+
+// ApprovalConfigProvider exposes human-in-the-loop approval settings.
+type ApprovalConfigProvider interface {
+	// IsEnabled indicates whether the approval gate is active.
+	// When false, tools with requires_approval=true execute without waiting,
+	// and the approval endpoints are not registered on the HTTP server.
+	IsEnabled() bool
+	// GetTimeout returns the maximum time to wait for a human decision before
+	// auto-rejecting a pending approval.
+	GetTimeout() time.Duration
 }
 
 // LLMProviderConfig exposes common configuration values for any LLM provider.

@@ -21,9 +21,10 @@ type HandleFn func(ctx context.Context, input string) (string, error)
 // the langchain compatible Tool interface, its JSON schema for input
 // validation, and a human-readable description.
 type Definition struct {
-	Tool        langtools.Tool
-	Schema      models.JSONSchema
-	Description string
+	Tool             langtools.Tool
+	Schema           models.JSONSchema
+	Description      string
+	RequiresApproval bool
 }
 
 // appTool is the internal implementation of a tool, holding its identity,

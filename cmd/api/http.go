@@ -45,6 +45,13 @@ func buildRouter(
 	router.GET("/metrics", handlers.MetricsHandler(agentInstance))
 	router.POST("/knowledge/ingest", handlers.IngestHandler(cfg.GetServer(), agentInstance, log))
 
+	if cfg.GetApproval().IsEnabled() {
+		approvalStore := agent.DefaultApprovalStore()
+		router.GET("/tools/approvals", handlers.PendingApprovalsHandler(approvalStore))
+		router.POST("/tools/approvals/:id/approve", handlers.ApproveHandler(approvalStore))
+		router.POST("/tools/approvals/:id/reject", handlers.RejectHandler(approvalStore))
+	}
+
 	return router
 }
 

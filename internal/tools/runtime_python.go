@@ -55,9 +55,10 @@ func buildPythonDefinition(pack toolpack, log port.Logger) agent.Definition {
 	)
 
 	return agent.Definition{
-		Tool:        tool,
-		Schema:      pack.manifest.Schema,
-		Description: pack.manifest.Description,
+		Tool:             tool,
+		Schema:           pack.manifest.Schema,
+		Description:      pack.manifest.Description,
+		RequiresApproval: pack.manifest.RequiresApproval,
 	}
 }
 

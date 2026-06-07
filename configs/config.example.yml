@@ -1,131 +1,185 @@
 env: "dev"
-log_level: "debug"
+log_level: "debug"  # debug | info | warn | error
 
+# ─────────────────────────────────────────────────────────────
+# Telemetry — OpenTelemetry traces + Prometheus metrics
+# ─────────────────────────────────────────────────────────────
 telemetry:
   enabled: true
-  otlp_enabled: false
-  service_name: "attenvia-connect"
+  otlp_enabled: false          # set true to export traces to the OTLP collector
+  service_name: "nexus"
   service_version: "1.0.0"
-  environment: "dev"
-  otlp_endpoint: "jaeger:4317"
-  otlp_insecure: true
+  environment: "dev"           # label attached to all spans/metrics
+  otlp_endpoint: "jaeger:4317" # gRPC endpoint of your OTLP collector
+  otlp_insecure: true          # disable TLS for local/dev collectors
   metrics_host: "0.0.0.0"
   metrics_port: 9464
   metrics_path: "/metrics"
 
+# ─────────────────────────────────────────────────────────────
+# HTTP server
+# ─────────────────────────────────────────────────────────────
 server:
   port: 3000
   read_timeout: "30s"
-  write_timeout: "150s"
+  write_timeout: "150s"        # must be ≥ request_timeout when streaming
   idle_timeout: "60s"
-  request_timeout: "120s"
+  request_timeout: "120s"      # end-to-end deadline per request (tool loop included)
+  allowed_origins: []          # CORS: empty = allow all; e.g. ["https://example.com"]
+  max_body_bytes: 0            # 0 = no limit; e.g. 10485760 for 10 MB
 
+# ─────────────────────────────────────────────────────────────
+# LLM providers
+# Only configure the providers you intend to use.
+# ─────────────────────────────────────────────────────────────
 llm_providers:
+
   ollama:
     base_url: "http://127.0.0.1:11434"
+    model: "qwen3:4b"
+    embedding_model: "mxbai-embed-large:335m"
     system_prompt: "./data/examples/prompts/qwen3_8b_system_rag.txt"
     schema_template: "./schemas/ollama_schema.json"
     user_prompt_prefix: ""
-    model: "qwen3:4b"
-    embedding_model: "mxbai-embed-large:335m"
-    num_ctx: 4096
-    num_predict: 768
+    native_tool_caller: true
+    # Ollama-specific generation parameters
+    num_ctx: 4096              # context window size in tokens
+    num_predict: 768           # max tokens to generate per response
     temperature: 0.35
     top_k: 20
     top_p: 0.9
     repeat_penalty: 1.12
     max_tokens: 768
-    native_tool_caller: true
     capabilities:
       - "text"
       - "embedder"
 
   openai:
-    document_identifier_prompt: "./data/examples/prompts/gpt_4o_mini_document_identifier.txt"
     api_key: "<OPENAI_API_KEY>"
     base_url: "https://api.openai.com/v1"
-    schema_template: "./schemas/openai_gpt4_schema.json"
-    user_prompt_prefix: ""
     model: "gpt-4o-mini"
-    temperature: 0.6
-    max_tokens: 1024
     system_prompt: "./data/examples/prompts/gpt_4o_mini_system.txt"
     tool_prompt: "./data/examples/prompts/gpt_4o_mini_tool.txt"
     tool_router_prompt: "./data/examples/prompts/gpt_4o_mini_tool_router.txt"
+    document_identifier_prompt: "./data/examples/prompts/gpt_4o_mini_document_identifier.txt"
+    schema_template: "./schemas/openai_gpt4_schema.json"
+    user_prompt_prefix: ""
     native_tool_caller: false
+    temperature: 0.6
+    top_p: 1.0                 # nucleus sampling; 1.0 = disabled
+    max_tokens: 1024
     capabilities:
       - "text"
       - "audio"
       - "image"
 
   openrouter:
+    api_key: "<OPENROUTER_API_KEY>"
+    base_url: "https://openrouter.ai/api/v1"
+    site_url: "https://your-site.example"  # shown on openrouter.ai dashboard
+    app_name: "nexus"                       # shown on openrouter.ai dashboard
+    model: "openai/gpt-4o-mini"
     system_prompt: "./data/examples/prompts/gpt_4o_mini_system.txt"
     tool_prompt: "./data/examples/prompts/gpt_4o_mini_tool.txt"
     tool_router_prompt: "./data/examples/prompts/gpt_4o_mini_tool_router.txt"
     document_identifier_prompt: "./data/examples/prompts/gpt_4o_mini_document_identifier.txt"
-    api_key: "<OPENROUTER_API_KEY>"
-    base_url: "https://openrouter.ai/api/v1"
-    site_url: "https://your-site.example"
-    app_name: "attenvia-connect"
     schema_template: "./schemas/openrouter_schema.json"
     user_prompt_prefix: ""
-    model: "openai/gpt-4o-mini"
-    temperature: 0.6
-    max_tokens: 1024
     native_tool_caller: false
+    temperature: 0.6
+    top_p: 1.0
+    max_tokens: 1024
     capabilities:
       - "text"
       - "audio"
       - "image"
 
+# ─────────────────────────────────────────────────────────────
+# Provider routing and load balancing
+# ─────────────────────────────────────────────────────────────
 llm_routing:
-  default_embedder: "ollama"
-  pinning_session: true
-  priority:
+  default_embedder: "ollama"   # provider used for RAG embeddings
+  pinning_session: true        # once a session picks a provider, it sticks to it
+  priority:                    # first healthy provider in list is tried first
     - "openrouter"
     - "openai"
     - "ollama"
   load_balancing:
     enabled: false
-    mode: "both"
-    timeout: "300s"
-    sessions: 1000
+    mode: "both"               # both | timeout | sessions
+    timeout: "300s"            # per-provider timeout before falling back
+    sessions: 1000             # active-session threshold for overflow routing
 
+# ─────────────────────────────────────────────────────────────
+# Response and embedding caches
+# ─────────────────────────────────────────────────────────────
 cache:
   response_ttl_interval: "5m"
   response_cleanup_interval: "1m"
+  max_response: 1000
+  # Embedding cache is only used when RAG is enabled
   embedding_ttl_interval: "24h"
   embedding_cleanup_interval: "30m"
-  max_response: 1000
 
+# ─────────────────────────────────────────────────────────────
+# Conversation context limits
+# ─────────────────────────────────────────────────────────────
 context:
-  max_context_tokens: 3000
-  max_history_turns: 4
-  max_tool_iter: 6
+  max_context_tokens: 3000     # token budget for the assembled prompt
+  max_history_turns: 4         # number of prior turns kept before compression
+  max_tool_iter: 6             # max tool-call iterations per request
 
+# ─────────────────────────────────────────────────────────────
+# MCP server (exposes tools to external MCP clients)
+# ─────────────────────────────────────────────────────────────
 mcp:
-  addr: ":8090"
   enabled: false
+  addr: ":8090"
   request_timeout: "60m"
+  token: ""                    # Bearer token for authentication; empty = no auth
 
+# ─────────────────────────────────────────────────────────────
+# External toolpacks (Python-based tools)
+# ─────────────────────────────────────────────────────────────
 tools:
   toolpacks_dir: "./toolpacks"
 
+# ─────────────────────────────────────────────────────────────
+# Human-in-the-loop approval gate
+#
+# When enabled, any tool whose manifest contains
+# "requires_approval": true will pause execution and wait for a
+# human to call POST /tools/approvals/:id/approve (or /reject)
+# before the tool runs. The approval endpoints are only
+# registered on the HTTP server when enabled is true.
+# ─────────────────────────────────────────────────────────────
+approval:
+  enabled: false
+  timeout: "5m"                # max wait time before auto-rejecting
+
+# ─────────────────────────────────────────────────────────────
+# Retrieval-Augmented Generation (RAG)
+# ─────────────────────────────────────────────────────────────
 rag:
   enabled: true
-  top_k: 6
-  min_score: 0.35
+  top_k: 6                     # number of chunks to retrieve per query
+  min_score: 0.35              # minimum similarity score to include a chunk
   knowledge_path: "./data/examples/knowledge/knowledge.json"
-  retrieval_mode: "hybrid"
-  force_always: false
-  embed_workers: 4
-  reranker_url: ""
+  retrieval_mode: "hybrid"     # hybrid | dense | sparse
+  force_always: false          # always inject RAG context even with no query match
+
+  embed_workers: 4             # parallel goroutines for embedding at ingest time
+
+  # Re-ranker service (optional — improves retrieval precision)
+  reranker_url: ""             # empty = re-ranking disabled
   reranker_path: "/v1/rerank"
   reranker_api_key: ""
   reranker_model: "BAAI/bge-reranker-v2-m3"
-  reranker_candidates: 14
+  reranker_candidates: 14      # top-N candidates sent to the re-ranker
   reranker_timeout: "15s"
+
+  # Qdrant vector store
   qdrant_url: "http://127.0.0.1:6333"
-  qdrant_api_key: ""
+  qdrant_api_key: ""           # empty = no authentication
   qdrant_collection: "knowledge"
-  qdrant_reindex_on_boot: true
+  qdrant_reindex_on_boot: true # rebuild the vector index on every startup

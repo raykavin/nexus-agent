@@ -43,6 +43,15 @@ func (s *Streamer) StreamResponse(
 		return err
 	}
 
+	// Inject per-request tool-result store so execTool can offload large
+	// outputs from the working-messages context (Topic 1).
+	ctx = agent.WithToolResultStore(ctx)
+	// Inject SSE emitter so execTool can emit tool_approval_required events
+	// for tools that require human approval (Topic 4).
+	ctx = agent.WithSSEEmitter(ctx, func(event map[string]any) error {
+		return writeProgressSSE(w, flusher, event)
+	})
+
 	start := time.Now()
 	working := append([]models.Message(nil), messages...)
 	toolLogs := make([]models.ToolCallLog, 0, 4)

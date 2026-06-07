@@ -197,6 +197,13 @@ func buildAgentConfig(cfg port.ConfigProvider) agent.Config {
 	ragCfg := cfg.GetRAG()
 	providerPriority := resolvedRoutingProviders(cfg)
 
+	approvalCfg := cfg.GetApproval()
+	// Configure the global approval store with the application timeout before
+	// building providers, so all ToolCallers pick up the right timeout.
+	if approvalCfg.IsEnabled() {
+		agent.ConfigureDefaultApprovalStore(approvalCfg.GetTimeout())
+	}
+
 	builder := agent.
 		NewConfigBuilder().
 		WithBaseConfig(agent.Config{
@@ -212,6 +219,7 @@ func buildAgentConfig(cfg port.ConfigProvider) agent.Config {
 			MaxHistoryTurns:                 contextCfg.GetMaxHistoryTurns(),
 			MaxTokens:                       contextCfg.GetMaxContextTokens(),
 			LLMRoutingProviderCapabilities:  buildRoutingCapabilitiesMap(cfg, registeredLLMAdapters()),
+			ApprovalEnabled:                 approvalCfg.IsEnabled(),
 		})
 
 	for _, provider := range configuredLLMProviders(cfg) {

@@ -56,6 +56,24 @@ const DefaultCircuitBreakerOpenDuration = 30 * time.Second
 // filling the LLM context window.
 const DefaultMaxToolOutputBytes = 16 * 1024 // 16 KB
 
+// DefaultToolResultOffloadThreshold is the maximum inline size for a tool
+// output kept inside the working messages context. Outputs exceeding this are
+// stored in a per-request side-store and replaced with a compact reference +
+// preview, preventing large payloads from diluting the model's attention.
+const DefaultToolResultOffloadThreshold = 2 * 1024 // 2 KB
+
+// Checkpoint defaults
+
+// DefaultCheckpointTTL is how long a tool-call checkpoint is retained.
+// Long enough to cover transient retries; short enough to avoid stale replays.
+const DefaultCheckpointTTL = 5 * time.Minute
+
+// Approval defaults
+
+// DefaultApprovalTimeout is the maximum time a tool call waits for a human
+// to approve or reject it before auto-rejecting.
+const DefaultApprovalTimeout = 5 * time.Minute
+
 // unexported aliases used internally by context_manager.go and tool_caller.go
 const (
 	defaultMaxHistoryTurns  = DefaultMaxHistoryTurns

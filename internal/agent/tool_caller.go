@@ -72,13 +72,15 @@ type ToolCaller struct {
 	// tokens per iteration with 10 tools).
 	cachedSchemaPrompt string
 	onRequest          func(stage string, messages []llms.MessageContent, options []llms.CallOption)
+	approvalStore      *ApprovalStore
 }
 
 // ToolDef associates a tool implementation with its JSON schema and description.
 type ToolDef struct {
-	Tool        tools.Tool
-	Schema      JSONSchema
-	Description string
+	Tool             tools.Tool
+	Schema           JSONSchema
+	Description      string
+	RequiresApproval bool
 }
 
 // NewToolCaller creates a ToolCaller from a slice of ToolDef entries.
@@ -98,11 +100,12 @@ func NewToolCaller(
 	}
 
 	tc := &ToolCaller{
-		provider:   provider,
-		tools:      toolMap,
-		nativeMode: nativeMode,
-		maxIter:    maxIter,
-		callOpts:   []llms.CallOption{llms.WithMaxTokens(defMaxCallTokens)},
+		provider:      provider,
+		tools:         toolMap,
+		nativeMode:    nativeMode,
+		maxIter:       maxIter,
+		callOpts:      []llms.CallOption{llms.WithMaxTokens(defMaxCallTokens)},
+		approvalStore: DefaultApprovalStore(),
 	}
 	// Pre-compute schema prompt so fallback-mode iterations reuse the same
 	// string instead of re-serialising the tool schema on every LLM call.
@@ -119,6 +122,12 @@ func (tc *ToolCaller) SetCallOptions(opts ...llms.CallOption) {
 		return
 	}
 	tc.callOpts = append(tc.callOpts[:0], opts...)
+}
+
+// SetApprovalStore overrides the approval store used by this ToolCaller.
+// Defaults to DefaultApprovalStore() when not explicitly set.
+func (tc *ToolCaller) SetApprovalStore(store *ApprovalStore) {
+	tc.approvalStore = store
 }
 
 // SetRequestObserver registers a callback invoked before each GenerateContent call.
@@ -230,6 +239,10 @@ func (tc *ToolCaller) Execute(
 	if toolCallLogs == nil {
 		return "", ErrNilToolCallLogs
 	}
+
+	// Attach a per-request tool-result store so execTool can offload large
+	// outputs from the working messages. The store lives only for this call.
+	ctx = WithToolResultStore(ctx)
 
 	working := append([]models.Message(nil), messages...)
 

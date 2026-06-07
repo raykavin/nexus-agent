@@ -12,6 +12,7 @@ type config struct {
 	RAG          ragConfig                    `mapstructure:"rag"`
 	Telemetry    telemetryConfig              `mapstructure:"telemetry"`
 	Server       serverConfig                 `mapstructure:"server"`
+	Approval     approvalConfig               `mapstructure:"approval"`
 	Env          string                       `mapstructure:"env"`
 	LogLevel     string                       `mapstructure:"log_level"`
 }
@@ -35,6 +36,9 @@ func (c config) GetTelemetry() port.TelemetryConfigProvider { return &c.Telemetr
 
 // GetTools implements [port.Config].
 func (c config) GetTools() port.ToolsConfigProvider { return &c.Tools }
+
+// GetApproval implements [port.Config].
+func (c config) GetApproval() port.ApprovalConfigProvider { return &c.Approval }
 
 // GetLLMProvider implements [port.Config].
 func (c config) GetLLMProvider(name string) port.LLMProviderConfig {

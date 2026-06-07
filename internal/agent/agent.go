@@ -112,6 +112,11 @@ type Config struct {
 
 	// RAGEnabled indicates whether RAG retrieval is active for this agent.
 	RAGEnabled bool
+
+	// ApprovalEnabled indicates whether the human-in-the-loop gate is active.
+	// When false, tools marked requires_approval=true execute without waiting
+	// for human confirmation, and the approval endpoints are not registered.
+	ApprovalEnabled bool
 }
 
 // Agent orchestrates LLM calls, RAG retrieval,
@@ -257,6 +262,11 @@ func (a *Agent) Run(ctx context.Context, req *models.ChatRequest) (*models.ChatR
 	if resp, ok := a.checkCache(ctx, req, start); ok {
 		return resp, nil
 	}
+
+	// Attach a request scope so tool calls within this request can store
+	// checkpoints (keyed by request hash + call sequence number), enabling
+	// retried requests to skip re-executing tools that already ran.
+	ctx = WithRequestScope(ctx, buildRequestCacheKey(req))
 
 	// P7: deduplicate concurrent identical requests via singleflight.
 	cacheKey := buildRequestCacheKey(req)

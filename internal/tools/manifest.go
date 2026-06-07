@@ -15,13 +15,14 @@ import (
 const manifestFileName = "manifest.json"
 
 type manifest struct {
-	Name        string            `json:"name"`
-	Description string            `json:"description"`
-	Runtime     string            `json:"runtime"`
-	Entrypoint  string            `json:"entrypoint"`
-	CacheTTL    string            `json:"cache_ttl"`
-	Timeout     string            `json:"timeout"`
-	Schema      models.JSONSchema `json:"schema"`
+	Name             string            `json:"name"`
+	Description      string            `json:"description"`
+	Runtime          string            `json:"runtime"`
+	Entrypoint       string            `json:"entrypoint"`
+	CacheTTL         string            `json:"cache_ttl"`
+	Timeout          string            `json:"timeout"`
+	RequiresApproval bool              `json:"requires_approval"`
+	Schema           models.JSONSchema `json:"schema"`
 }
 
 type toolpack struct {

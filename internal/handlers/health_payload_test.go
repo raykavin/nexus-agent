@@ -56,6 +56,7 @@ func (c stubConfigProvider) GetMCP() port.MCPConfigProvider               { retu
 func (c stubConfigProvider) GetContext() port.ContextConfigProvider       { return nil }
 func (c stubConfigProvider) GetTelemetry() port.TelemetryConfigProvider   { return nil }
 func (c stubConfigProvider) GetTools() port.ToolsConfigProvider           { return nil }
+func (c stubConfigProvider) GetApproval() port.ApprovalConfigProvider     { return nil }
 func (c stubConfigProvider) GetLogLevel() string                          { return "" }
 func (c stubConfigProvider) GetEnv() string                               { return "" }
 

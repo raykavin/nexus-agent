@@ -296,5 +296,15 @@ func newToolCaller(
 	if adapter != nil {
 		tc.SetCallOptions(adapter.CallOptions(providerCfg)...)
 	}
+
+	if !cfg.ApprovalEnabled {
+		// Feature is disabled: remove the approval gate so tools marked
+		// requires_approval=true execute without waiting for human confirmation.
+		tc.SetApprovalStore(nil)
+	}
+	// When enabled, NewToolCaller already defaults to DefaultApprovalStore().
+	// ConfigureDefaultApprovalStore() must be called before buildAgent so that
+	// the singleton already carries the configured timeout.
+
 	return tc
 }

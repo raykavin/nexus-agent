@@ -58,9 +58,10 @@ func toAgentToolDefs(definitions []agent.Definition) []agent.ToolDef {
 	out := make([]agent.ToolDef, 0, len(definitions))
 	for _, def := range definitions {
 		out = append(out, agent.ToolDef{
-			Tool:        def.Tool,
-			Schema:      def.Schema,
-			Description: def.Description,
+			Tool:             def.Tool,
+			Schema:           def.Schema,
+			Description:      def.Description,
+			RequiresApproval: def.RequiresApproval,
 		})
 	}
 	return out
